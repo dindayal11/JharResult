@@ -1,19 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { getPool } from "@/lib/db";
-import { makeSlug } from "@/lib/slug";
 import { z } from "zod";
-
-async function uniqueSlug(title: string, excludeId: number) {
-  const base = makeSlug(title).slice(0, 260) || "jharkhand-update";
-  let candidate = base;
-  let suffix = 2;
-  while (true) {
-    const [rows]: any = await getPool().execute("SELECT id FROM posts WHERE slug=? AND id<>? LIMIT 1", [candidate, excludeId]);
-    if (!rows.length) return candidate;
-    candidate = `${base.slice(0, 270 - String(suffix).length)}-${suffix++}`;
-  }
-}
 
 function mysqlDateTime(value: unknown) {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -49,7 +37,9 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     const [validCategories]: any = await pool.query("SELECT id FROM categories WHERE id IN (?) AND is_active=1", [categoryIds]);
     if (validCategories.length !== categoryIds.length) return NextResponse.json({ error: "One or more selected categories are invalid." }, { status: 400 });
 
-    const slug = await uniqueSlug(title, id);
+    // Keep the original URL stable: editing a title or any other post field must not change the slug.
+    const slug = String(existing[0].slug || "").trim();
+    if (!slug) return NextResponse.json({ error: "This post has no URL slug. Please fix its slug before editing." }, { status: 400 });
     const json = (value: any) => {
       if (!value) return null;
       try { return JSON.stringify(JSON.parse(value)); } catch { return JSON.stringify({ details: String(value) }); }
